@@ -337,10 +337,10 @@ setup-chainsaw-cluster: ## Set up a Kind cluster for e2e tests if it does not ex
 		echo "Installing operator dependencies..."; \
 		for dep in $(OPERATOR_DEPENDS); do \
 			echo "Installing $$dep..."; \
-			if [ "$dep" = hive-operator ]; then \
-				KUBECONFIG="$(CHAINSAW_KUBECONFIG)" bash test/e2e/setup/install-pinned-hive.sh "$(HELM)" || exit $?; \
+			if [ "$$dep" = hive-operator ]; then \
+				KUBECONFIG="$(CHAINSAW_KUBECONFIG)" bash test/e2e/setup/install-pinned-hive.sh "$(HELM)" || exit $$?; \
 			else \
-				"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $dep oci://quay.io/kubedoopcharts/$dep --version $(VERSION); \
+				"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $$dep oci://quay.io/kubedoopcharts/$$dep --version $(VERSION) || exit $$?; \
 			fi; \
 		done; \
 	fi
