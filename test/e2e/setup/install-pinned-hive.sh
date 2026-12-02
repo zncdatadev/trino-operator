@@ -13,16 +13,26 @@ readonly image="$repo:$tag"
 src=$(mktemp -d)
 trap 'rm -rf "$src"' EXIT
 "$helm" pull "$chart" --destination "$src"
-archive=("$src"/hive-operator-*.tgz)
-test "${#archive[@]}" -eq 1 && test -f "${archive[0]}"
+shopt -s nullglob
+archive=("$src"/*.tgz)
+if (( ${#archive[@]} != 1 )) || [[ ! -f "${archive[0]}" ]]; then
+  printf 'Expected one Hive chart archive in %s, found %d .tgz entries\n' "$src" "${#archive[@]}" >&2
+  exit 1
+fi
 args=(--namespace "$ns" --set-string "image.tag=$tag")
 rendered=$("$helm" template "$release" "${archive[0]}" "${args[@]}")
-grep -Fq "image: \"$image\"" <<<"$rendered"
+if ! grep -Fq "image: \"$image\"" <<<"$rendered"; then
+  printf 'Rendered Hive chart does not use expected image %s\n' "$image" >&2
+  exit 1
+fi
 "$helm" upgrade --install --create-namespace --wait "$release" "${archive[0]}" "${args[@]}"
 
 selector="app.kubernetes.io/instance=$release"
 requested=$(kubectl -n "$ns" get deployments -l "$selector" -o 'jsonpath={.items[*].spec.template.spec.containers[?(@.name=="hive-operator")].image}')
-test "$requested" = "$image"
+if [[ "$requested" != "$image" ]]; then
+  printf 'Hive Deployment image mismatch: expected %s, got %s\n' "$image" "$requested" >&2
+  exit 1
+fi
 running=$(kubectl -n "$ns" get pods -l "$selector" -o 'jsonpath={.items[*].status.containerStatuses[?(@.name=="hive-operator")].imageID}')
 case "$running" in
   "$config"|"$platform"|"$repo@$platform"|*"$repo@$platform"|"$repo@${tag#*@}"|*"$repo@${tag#*@}") ;;
