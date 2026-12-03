@@ -123,4 +123,6 @@ jobs:
           go-version-file: go.mod
 
       - name: Run chart-e2e
+        env:
+          PRODUCT_VERSION: '451'
         run: make chart-e2e
