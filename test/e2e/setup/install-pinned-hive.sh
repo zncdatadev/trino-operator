@@ -2,12 +2,12 @@
 set -euo pipefail
 
 readonly helm="$1" ns=kubedoop-operators release=hive-operator
-# Matched artifacts from Hive main d5b1760, Publish run 46281160915.
-readonly chart=oci://quay.io/kubedoopcharts/hive-operator@sha256:2eb4a208cb93f7b8e97cc1c03ef349590cd0588132c12f8cbc5284a8eb7764f3
+# Matched artifacts from Hive main 08460918, Publish run 47648516693.
+readonly chart=oci://quay.io/kubedoopcharts/hive-operator@sha256:3d2f21411f8a0d3ba68f6ad394894476afe32f824534f5b5067372aec0214a6c
 readonly repo=quay.io/zncdatadev/hive-operator
-readonly tag=0.0.0-dev@sha256:b38487c0497c30d8242c6c0b760d83e8ab25fb4699b624ef01fca251c1b1dbf8
-readonly platform=sha256:10bc344328ffad8abbf3da5b8bafbcda7e6458e2b8f1189a7747425bde46b17a
-readonly config=sha256:224c015c575776d4e9b9706a99d210cd9acf62717878cc1a38f890d518fd26e6
+readonly tag=0.0.0-dev@sha256:e6de65cadd15895393a3abd25c2570664e6e9ead5a40c186e2cae7851f46ece8
+readonly platform=sha256:9ca7549f33c1caf7397922e64ab2a7c9ae6027c71eea0f483d81b7753924a9fb
+readonly config=sha256:2c253b0e04a5d158027f9bac52887844eca5af0876ec95fee8a20c575fe209d4
 readonly image="$repo:$tag"
 
 src=$(mktemp -d)
