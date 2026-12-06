@@ -389,7 +389,3 @@ type JvmPropertiesRoleConfigSpec struct {
 	// +kubebuilder:default:="32M"
 	G1HeapRegionSize string `json:"gcHeapRegionSize,omitempty"`
 }
-
-func init() {
-	SchemeBuilder.Register(&TrinoCluster{}, &TrinoClusterList{})
-}
