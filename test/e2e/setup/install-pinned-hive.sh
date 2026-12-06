@@ -25,9 +25,20 @@ if ! grep -Fq "image: \"$image\"" <<<"$rendered"; then
   printf 'Rendered Hive chart does not use expected image %s\n' "$image" >&2
   exit 1
 fi
-"$helm" upgrade --install --create-namespace --wait "$release" "${archive[0]}" "${args[@]}"
-
 selector="app.kubernetes.io/instance=$release"
+if "$helm" upgrade --install --create-namespace --wait "$release" "${archive[0]}" "${args[@]}"; then
+  :
+else
+  helm_status=$?
+  printf 'Hive fixture did not become ready; collecting workload state (Helm status %s)\n' "$helm_status" >&2
+  kubectl --request-timeout=10s -n "$ns" get deployments,pods -l "$selector" -o wide >&2 || true
+  kubectl --request-timeout=10s -n "$ns" get pods -l "$selector" \
+    -o 'custom-columns=POD:.metadata.name,PHASE:.status.phase,WAITING:.status.containerStatuses[*].state.waiting.reason,TERMINATED:.status.containerStatuses[*].state.terminated.reason,PREVIOUS:.status.containerStatuses[*].lastState.terminated.reason,RESTARTS:.status.containerStatuses[*].restartCount,IMAGEID:.status.containerStatuses[*].imageID' >&2 || true
+  kubectl --request-timeout=10s -n "$ns" get events --sort-by=.metadata.creationTimestamp \
+    -o 'custom-columns=OBJECT:.involvedObject.name,TYPE:.type,REASON:.reason,MESSAGE:.message' \
+    | awk -v release="$release" 'NR == 1 || index($1, release) == 1' | tail -n 25 >&2 || true
+  exit "$helm_status"
+fi
 requested=$(kubectl -n "$ns" get deployments -l "$selector" -o 'jsonpath={.items[*].spec.template.spec.containers[?(@.name=="hive-operator")].image}')
 if [[ "$requested" != "$image" ]]; then
   printf 'Hive Deployment image mismatch: expected %s, got %s\n' "$image" "$requested" >&2
