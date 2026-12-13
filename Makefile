@@ -152,7 +152,7 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	sed -e '1 s/\(^FROM\)/FROM --platform=\$$\{BUILDPLATFORM\}/; t' -e ' 1,// s//FROM --platform=\$$\{BUILDPLATFORM\}/' Dockerfile > Dockerfile.cross
 	- $(CONTAINER_TOOL) buildx create --name $(PROJECT_NAME)-builder
 	$(CONTAINER_TOOL) buildx use $(PROJECT_NAME)-builder
-	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --build-arg LDFLAGS=$(LDFLAGS) --tag ${IMG} --metadata-file docker-digests.json -f Dockerfile.cross .
+	$(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --build-arg LDFLAGS=$(LDFLAGS) --tag ${IMG} --metadata-file docker-digests.json -f Dockerfile.cross .
 	- $(CONTAINER_TOOL) buildx rm $(PROJECT_NAME)-builder
 	rm Dockerfile.cross
 
@@ -277,8 +277,12 @@ HELM ?= helm
 helm-crd-sync: manifests kustomize ## Sync CRDs to helm chart for the operator
 	"$(KUSTOMIZE)" build config/crd > deploy/helm/$(PROJECT_NAME)/crds/crds.yaml
 
+.PHONY: helm-rbac-sync-check
+helm-rbac-sync-check: ## Verify the Helm ClusterRole matches the generated manager role.
+	HELM="$(HELM)" bash hack/check-helm-rbac.sh
+
 .PHONY: helm-chart-package ## Package helm chart for the operator.
-helm-chart-package: ## Package helm chart for the operator.
+helm-chart-package: helm-rbac-sync-check ## Package helm chart for the operator.
 	mkdir -p target/charts
 	rm -rf target/charts/*.tgz
 	"$(HELM)" package deploy/helm/$(PROJECT_NAME) --version $(VERSION) --app-version $(VERSION) --destination target/charts
@@ -291,7 +295,7 @@ helm-chart-publish: helm-chart-package ## Publish helm chart for the operator.
 ##@ Chainsaw E2E
 
 CHAINSAW ?= $(LOCALBIN)/chainsaw
-CHAINSAW_VERSION ?= v0.2.13
+CHAINSAW_VERSION ?= v0.2.15
 CHAINSAW_CLUSTER ?= chainsaw-${PROJECT_NAME}
 CHAINSAW_KUBECONFIG ?= .kubeconfig
 # KIND_K8S_VERSION refers to the version of Kubernetes to be used by kind node image.
@@ -299,12 +303,13 @@ CHAINSAW_KUBECONFIG ?= .kubeconfig
 # When run `kind create --image kindest/node:v${KIND_K8S_VERSION}`, the node image version of k8s will be used to create the kind cluster,
 # and the target kubeconfig file will be named as `$(CHAINSAW_KUBECONFIG)` (default: `.kubeconfig`).
 # So if you want to use the target cluster, run `export KUBECONFIG=$(CHAINSAW_KUBECONFIG)` (default: `.kubeconfig`).
-KIND_K8S_VERSION ?= 1.26.15
+KIND_K8S_VERSION ?= 1.35.0
 # The kind node image can found in https://github.com/kubernetes-sigs/kind/releases.
 KIND_IMAGE ?= kindest/node:v${KIND_K8S_VERSION}
 # Define operator dependencies to be installed before running chainsaw tests.
 # It is a list of Helm chart names separated by spaces.
 OPERATOR_DEPENDS ?= commons-operator listener-operator secret-operator hive-operator
+MINIO_E2E_IMAGE := kubedoop/trino-minio-e2e:RELEASE.2025-07-23T15-54-02Z
 
 .PHONY: chainsaw
 chainsaw: $(CHAINSAW) ## Download chainsaw locally if necessary.
@@ -325,11 +330,18 @@ setup-chainsaw-cluster: ## Set up a Kind cluster for e2e tests if it does not ex
 			$(KIND) create cluster --name $(CHAINSAW_CLUSTER) --image $(KIND_IMAGE) --kubeconfig $(CHAINSAW_KUBECONFIG) ;; \
 	esac
 
+	$(CONTAINER_TOOL) build --file test/e2e/setup/minio.Dockerfile --tag "$(MINIO_E2E_IMAGE)" .
+	"$(KIND)" load docker-image "$(MINIO_E2E_IMAGE)" --name "$(CHAINSAW_CLUSTER)"
+
 	@if [ -n "$(strip $(OPERATOR_DEPENDS))" ]; then \
 		echo "Installing operator dependencies..."; \
 		for dep in $(OPERATOR_DEPENDS); do \
 			echo "Installing $$dep..."; \
-			"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $$dep oci://quay.io/kubedoopcharts/$$dep --version $(VERSION); \
+			if [ "$$dep" = hive-operator ]; then \
+				KUBECONFIG="$(CHAINSAW_KUBECONFIG)" bash test/e2e/setup/install-pinned-hive.sh "$(HELM)" || exit $$?; \
+			else \
+				"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $$dep oci://quay.io/kubedoopcharts/$$dep --version $(VERSION) || exit $$?; \
+			fi; \
 		done; \
 	fi
 
@@ -345,11 +357,11 @@ chart-e2e: setup-chainsaw-cluster chainsaw docker-build helm-chart-package ## Ru
 	"$(HELM)" upgrade --install --create-namespace --namespace trino-operator \
 		--kubeconfig $(CHAINSAW_KUBECONFIG) --wait $(PROJECT_NAME) \
 		target/charts/$(PROJECT_NAME)-$(VERSION).tgz
-	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/
+	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/ --set-string product_version=$(PRODUCT_VERSION)
 
 .PHONY: chainsaw-e2e
 chainsaw-e2e: ## Run the chainsaw e2e tests
-	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/
+	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/ --set-string product_version=$(PRODUCT_VERSION)
 
 .PHONY: cleanup-chainsaw-e2e
 cleanup-chainsaw-e2e: ## Run the chainsaw cleanup
@@ -359,6 +371,32 @@ cleanup-chainsaw-e2e: ## Run the chainsaw cleanup
 			"$(HELM)" uninstall --namespace kubedoop-operators $$dep; \
 		done; \
 	fi
+
+# A fixed pre-framework baseline makes the upgrade and rollback contract reproducible.
+UPGRADE_BASELINE_REF ?= 6aee790ccc7daab3a13a6b45f87fffe1fc937a98
+UPGRADE_BASELINE_DIR ?= $(abspath $(shell git rev-parse --git-common-dir)/../.worktree/upgrade-baseline)
+UPGRADE_BASELINE_IMAGE ?= trino-operator:upgrade-baseline
+UPGRADE_QUERY_IMAGE ?= quay.io/zncdatadev/testing-tools:0.1.0-kubedoop0.0.0-dev
+UPGRADE_EVIDENCE_DIR ?= $(CURDIR)/upgrade-evidence
+
+.PHONY: framework-upgrade-e2e
+framework-upgrade-e2e: kustomize docker-build ## Verify framework upgrade, stop/resume, and rollback on a fresh kind cluster.
+	@clusters="$$("$(KIND)" get clusters)" || exit 1; \
+		if printf '%s\n' "$$clusters" | grep -Fxq "$(CHAINSAW_CLUSTER)"; then \
+			echo "Use a fresh cluster name; inspect/delete the previous test cluster first." >&2; exit 1; \
+		fi
+	$(MAKE) setup-chainsaw-cluster
+	@mkdir -p "$(dir $(UPGRADE_BASELINE_DIR))"
+	@if [ ! -d "$(UPGRADE_BASELINE_DIR)" ]; then \
+		git worktree add --detach "$(UPGRADE_BASELINE_DIR)" "$(UPGRADE_BASELINE_REF)"; \
+	fi
+	@test "$$(git -C "$(UPGRADE_BASELINE_DIR)" rev-parse HEAD)" = "$$(git rev-parse "$(UPGRADE_BASELINE_REF)")"
+	@test -z "$$(git -C "$(UPGRADE_BASELINE_DIR)" status --porcelain)"
+	$(MAKE) -C "$(UPGRADE_BASELINE_DIR)" docker-build IMG="$(UPGRADE_BASELINE_IMAGE)"
+	KUBECONFIG="$(abspath $(CHAINSAW_KUBECONFIG))" CHAINSAW_CLUSTER="$(CHAINSAW_CLUSTER)" \
+		UPGRADE_BASELINE_DIR="$(UPGRADE_BASELINE_DIR)" UPGRADE_BASELINE_IMAGE="$(UPGRADE_BASELINE_IMAGE)" \
+		UPGRADE_QUERY_IMAGE="$(UPGRADE_QUERY_IMAGE)" UPGRADE_EVIDENCE_DIR="$(UPGRADE_EVIDENCE_DIR)" \
+		IMG="$(IMG)" PRODUCT_VERSION="$(PRODUCT_VERSION)" bash hack/test-framework-upgrade.sh
 
 .PHONY: cleanup-chainsaw-cluster
 cleanup-chainsaw-cluster: ## Tear down the Kind cluster used for chainsaw e2e tests

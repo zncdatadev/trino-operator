@@ -32,7 +32,13 @@ spec:
           - name: WAREHOUSE_MINIO_BUCKET
             value: ($WAREHOUSE_MINIO_BUCKET)
         content: |
-          set -ex
+          set -eu
+          server=$(kubectl -n "$NAMESPACE" get pod minio-0 -o 'jsonpath={.status.containerStatuses[?(@.name=="minio")].imageID}')
+          job_pod=$(kubectl -n "$NAMESPACE" get pods -l job-name=minio-init -o 'jsonpath={.items[0].metadata.name}')
+          client=$(kubectl -n "$NAMESPACE" get pod "$job_pod" -o 'jsonpath={.status.containerStatuses[?(@.name=="minio-init")].imageID}')
+          test -n "$server"
+          test "$server" = "$client"
+          printf 'MinIO server and completed initializer imageID: %s\n' "$server"
           echo "Preparing Minio S3 bucket"
           POD=$(kubectl -n $NAMESPACE get pod -l app.kubernetes.io/name=minio -o name | head -n 1 | sed -e 's#pod/##')
           kubectl cp -n $NAMESPACE --container sidecar yellow_tripdata_2021-07.csv $POD:/local-data
