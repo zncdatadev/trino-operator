@@ -65,3 +65,14 @@ Manages Trino deployments on Kubernetes. Handles creation, configuration, and li
 - Kubernetes 1.33-1.35 in release E2E; local and pull-request E2E default to 1.35
 
 <!-- MANUAL: -->
+
+### AI Worktree Development Mode
+
+Use a separate Git worktree and a descriptive branch for each task. Reuse a worktree
+provisioned by your development tool. For a manual checkout, run
+`git worktree add -b <branch> .worktree/<task> <base-ref>` from the repository root.
+
+Work and commit in that checkout. If API types change, run `make generate` and
+`make manifests`. Run `make lint` and `make test` before submitting code changes.
+After the work is saved, remove a clean manual checkout with
+`git worktree remove .worktree/<task>`. Let the tool manage its own checkouts.
