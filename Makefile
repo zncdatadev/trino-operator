@@ -295,7 +295,7 @@ helm-chart-publish: helm-chart-package ## Publish helm chart for the operator.
 ##@ Chainsaw E2E
 
 CHAINSAW ?= $(LOCALBIN)/chainsaw
-CHAINSAW_VERSION ?= v0.2.14
+CHAINSAW_VERSION ?= v0.2.15
 CHAINSAW_CLUSTER ?= chainsaw-${PROJECT_NAME}
 CHAINSAW_KUBECONFIG ?= .kubeconfig
 # KIND_K8S_VERSION refers to the version of Kubernetes to be used by kind node image.
@@ -309,6 +309,7 @@ KIND_IMAGE ?= kindest/node:v${KIND_K8S_VERSION}
 # Define operator dependencies to be installed before running chainsaw tests.
 # It is a list of Helm chart names separated by spaces.
 OPERATOR_DEPENDS ?= commons-operator listener-operator secret-operator hive-operator
+MINIO_E2E_IMAGE := kubedoop/trino-minio-e2e:RELEASE.2025-07-23T15-54-02Z
 
 .PHONY: chainsaw
 chainsaw: $(CHAINSAW) ## Download chainsaw locally if necessary.
@@ -329,11 +330,18 @@ setup-chainsaw-cluster: ## Set up a Kind cluster for e2e tests if it does not ex
 			$(KIND) create cluster --name $(CHAINSAW_CLUSTER) --image $(KIND_IMAGE) --kubeconfig $(CHAINSAW_KUBECONFIG) ;; \
 	esac
 
+	$(CONTAINER_TOOL) build --file test/e2e/setup/minio.Dockerfile --tag "$(MINIO_E2E_IMAGE)" .
+	"$(KIND)" load docker-image "$(MINIO_E2E_IMAGE)" --name "$(CHAINSAW_CLUSTER)"
+
 	@if [ -n "$(strip $(OPERATOR_DEPENDS))" ]; then \
 		echo "Installing operator dependencies..."; \
 		for dep in $(OPERATOR_DEPENDS); do \
 			echo "Installing $$dep..."; \
-			"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $$dep oci://quay.io/kubedoopcharts/$$dep --version $(VERSION); \
+			if [ "$$dep" = hive-operator ]; then \
+				KUBECONFIG="$(CHAINSAW_KUBECONFIG)" bash test/e2e/setup/install-pinned-hive.sh "$(HELM)" || exit $$?; \
+			else \
+				"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $$dep oci://quay.io/kubedoopcharts/$$dep --version $(VERSION) || exit $$?; \
+			fi; \
 		done; \
 	fi
 

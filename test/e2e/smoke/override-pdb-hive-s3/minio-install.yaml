@@ -92,11 +92,14 @@ spec:
       # then use mc (minio client) to copy files from sidecar to minio
       - name: sidecar
         image: quay.io/zncdatadev/tools:1.0.0-kubedoop0.0.0-dev
+        envFrom:
+        - secretRef:
+            name: minio-admin-credentials
         command:
         - /bin/sh
         - -c
         - |
-          set -ex
+          set -e
           # Wait for Minio to be ready by repeatedly trying to set an alias
           until mc alias set myminio http://localhost:9000 $MINIO_ROOT_USER $MINIO_ROOT_PASSWORD; do
             echo "Waiting for Minio..."
@@ -108,7 +111,8 @@ spec:
         - name: local-data
           mountPath: /local-data
       - name: minio
-        image: quay.io/minio/minio:RELEASE.2025-07-23T15-54-02Z
+        image: kubedoop/trino-minio-e2e:RELEASE.2025-07-23T15-54-02Z
+        imagePullPolicy: IfNotPresent
         envFrom:
         - secretRef:
             name: minio-admin-credentials
@@ -181,7 +185,8 @@ spec:
           mountPath: /data
       containers:
       - name: minio-init
-        image: quay.io/minio/minio:RELEASE.2025-07-23T15-54-02Z
+        image: kubedoop/trino-minio-e2e:RELEASE.2025-07-23T15-54-02Z
+        imagePullPolicy: IfNotPresent
         envFrom:
         - secretRef:
             name: minio-credentials
@@ -191,7 +196,7 @@ spec:
         - /bin/sh
         - -c
         - |
-          set -ex
+          set -e
           # Wait for Minio to be ready by repeatedly trying to set an alias
           until mc alias set myminio http://minio:9000 $MINIO_ROOT_USER $MINIO_ROOT_PASSWORD; do
             echo "Waiting for Minio..."

@@ -17,7 +17,12 @@ helm_rules="${temp_dir}/helm-clusterrole.rules"
   --show-only templates/clusterrole.yaml >"${rendered_role}"
 
 extract_rules() {
-  awk 'found || /^rules:$/ { found = 1; print }' "$1"
+  # Preserve the rules exactly except for trailing blank lines added by Helm.
+  awk '
+    /^rules:$/ { found = 1 }
+    found && /^[[:space:]]*$/ { pending = pending $0 ORS; next }
+    found { printf "%s%s%s", pending, $0, ORS; pending = "" }
+  ' "$1"
 }
 
 extract_rules "${manager_role}" >"${manager_rules}"
