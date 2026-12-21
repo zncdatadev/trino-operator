@@ -45,20 +45,20 @@ import (
 // http://onsi.github.io/ginkgo/ to learn more about Ginkgo.
 
 var (
-	cfg            *rest.Config
-	k8sClient      client.Client
-	testEnv        *envtest.Environment
-	ctx            context.Context
-	cancel         context.CancelFunc
-	testK8sVersion string
+	cfg       *rest.Config
+	k8sClient client.Client
+	testEnv   *envtest.Environment
+	ctx       context.Context
+	cancel    context.CancelFunc
 )
 
 func TestAPIs(t *testing.T) {
-	testK8sVersion = os.Getenv("ENVTEST_K8S_VERSION")
-
-	if testK8sVersion == "" {
-		logf.Log.Info("ENVTEST_K8S_VERSION not set, using default version 1.26.1")
-		testK8sVersion = "1.26.1"
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		version := os.Getenv("ENVTEST_K8S_VERSION")
+		if version == "" {
+			version = "1.37.0"
+		}
+		t.Setenv("KUBEBUILDER_ASSETS", fmt.Sprintf("../../bin/k8s/%s-%s-%s", version, runtime.GOOS, runtime.GOARCH))
 	}
 
 	RegisterFailHandler(Fail)
@@ -70,11 +70,6 @@ var _ = BeforeSuite(func() {
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))
 	ctx, cancel = context.WithCancel(context.TODO())
 	By("bootstrapping test environment")
-
-	Expect(os.Setenv(
-		"KUBEBUILDER_ASSETS",
-		fmt.Sprintf("../../bin/k8s/%s-%s-%s", testK8sVersion, runtime.GOOS, runtime.GOARCH),
-	)).To(Succeed())
 
 	testEnv = &envtest.Environment{
 		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
@@ -139,5 +134,4 @@ var _ = AfterSuite(func() {
 	cancel()
 	By("tearing down the test environment")
 	Expect(testEnv.Stop()).To(Succeed())
-	Expect(os.Unsetenv("KUBEBUILDER_ASSETS")).To(Succeed())
 })
