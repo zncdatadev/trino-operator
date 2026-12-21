@@ -34,19 +34,16 @@ jobs:
 
 
   chainsaw-e2e:
-    name: Chainsaw Test (Kubernetes ${{ matrix.node.version }}, product ${{ matrix.product-version }})
+    name: Chainsaw Test (Kubernetes ${{ matrix.k8s-version }}, product ${{ matrix.product-version }})
     strategy:
       fail-fast: false
       matrix:
-        node: &nodes
-          - version: 1.37.0
-            image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+        k8s-version: &kind-versions ['1.37.0']
         product-version: ['451']
     env:
-      KIND_K8S_VERSION: ${{ matrix.node.version }}
-      KIND_IMAGE: ${{ matrix.node.image }}
-      CHAINSAW_KUBECONFIG: ${{ github.workspace }}/kind-kubeconfig-${{ matrix.node.version }}
-      KUBECONFIG: ${{ github.workspace }}/kind-kubeconfig-${{ matrix.node.version }}
+      KIND_K8S_VERSION: ${{ matrix.k8s-version }}
+      CHAINSAW_KUBECONFIG: ${{ github.workspace }}/kind-kubeconfig-${{ matrix.k8s-version }}
+      KUBECONFIG: ${{ github.workspace }}/kind-kubeconfig-${{ matrix.k8s-version }}
     runs-on: ubuntu-latest
     steps:
       - name: Install Kind and kubectl
@@ -54,7 +51,7 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
-          kubectl_version: v${{ matrix.node.version }}
+          kubectl_version: v${{ matrix.k8s-version }}
 
       - name: Clone the code
         uses: actions/checkout@v7
@@ -76,16 +73,15 @@ jobs:
         run: make chainsaw-e2e
 
   framework-upgrade:
-    name: Framework upgrade, stop/resume, and rollback (Kubernetes ${{ matrix.node.version }})
+    name: Framework upgrade, stop/resume, and rollback (Kubernetes ${{ matrix.k8s-version }})
     strategy:
       fail-fast: false
       matrix:
-        node: *nodes
+        k8s-version: *kind-versions
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      KIND_K8S_VERSION: ${{ matrix.node.version }}
-      KIND_IMAGE: ${{ matrix.node.image }}
+      KIND_K8S_VERSION: ${{ matrix.k8s-version }}
       CHAINSAW_CLUSTER: trino-framework-upgrade
       CHAINSAW_KUBECONFIG: .kubeconfig-upgrade
       PRODUCT_VERSION: '451'
@@ -95,7 +91,7 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
-          kubectl_version: v${{ matrix.node.version }}
+          kubectl_version: v${{ matrix.k8s-version }}
 
       - name: Clone the code and the fixed pre-framework baseline
         uses: actions/checkout@v7
@@ -114,7 +110,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: framework-upgrade-evidence-${{ matrix.node.version }}
+          name: framework-upgrade-evidence-${{ matrix.k8s-version }}
           path: upgrade-evidence/
           if-no-files-found: warn
 
