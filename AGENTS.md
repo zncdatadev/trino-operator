@@ -25,7 +25,7 @@ Manages Trino deployments on Kubernetes. Handles creation, configuration, and li
 | `deploy/` | Deployment manifests |
 | `docs/` | Operator behavior and upgrade procedures |
 | `examples/` | Example CR manifests |
-| `hack/` | Generated-manifest checks and framework upgrade acceptance scripts |
+| `hack/` | Generated-manifest checks |
 | `test/` | E2E test suites |
 
 ## For AI Agents

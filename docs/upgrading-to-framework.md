@@ -3,7 +3,7 @@
 This migration requires a maintenance window. The framework keeps the existing
 StatefulSet names, but changes their immutable selectors and governing Service
 names. Kubernetes therefore cannot apply the new StatefulSets over workloads
-created by the fixed pre-framework baseline. Stop Trino traffic and the old
+created by the v0.12.6 operator. Stop Trino traffic and the old
 operator, retain the data PVCs, and recreate the coordinator and worker
 StatefulSets with the new operator.
 
@@ -91,8 +91,10 @@ Service, and node addresses, but cannot predict a cloud-assigned hostname.
 2. Run a representative query and confirm that the expected workers are active.
 3. Review the StatefulSet, ConfigMap, Service, PDB, ServiceAccount, and PVC diff
    for the real cluster. Include custom pod overrides and security contexts.
-4. Rehearse the procedure on a representative copy. The repository acceptance
-   test uses one coordinator, one worker, default kind storage, and `SELECT 1`.
+4. Rehearse upgrade and rollback on a representative copy. Verify queries,
+   worker counts and persistent volume identities. Include TLS, authentication,
+   external listeners, Vector, custom storage classes, catalog connectivity and
+   pod overrides where applicable. Vector needs Kubernetes 1.29 or newer.
 
 ## Upgrade procedure
 
@@ -172,36 +174,3 @@ The old operator recreates its workload shape around the retained data PVCs.
 Confirm that the PVC UIDs and PV bindings still match, both roles become ready,
 and a Trino query succeeds before restoring traffic. A controller rollback does
 not reverse a simultaneous Trino product or catalog data-format upgrade.
-
-## Executable acceptance and evidence
-
-The acceptance target requires the Go version from `go.mod`, Docker, kind,
-kubectl, Helm, and Python 3. It creates a dedicated kind cluster and refuses to
-reuse an existing cluster or a cluster containing TrinoClusters. The old source
-is fixed at commit `6aee790ccc7daab3a13a6b45f87fffe1fc937a98`, which uses
-operator-go v0.12.6.
-
-```bash
-GOTOOLCHAIN=go1.25.8 make framework-upgrade-e2e \
-  CHAINSAW_CLUSTER=trino-framework-upgrade \
-  CHAINSAW_KUBECONFIG=.kubeconfig-upgrade \
-  KIND_K8S_VERSION=1.35.0 PRODUCT_VERSION=451
-```
-
-The script creates one coordinator and one worker with explicit 1 GiB data
-claims and role-level PDB configuration. It runs `SELECT 1` and verifies the
-active worker count on the baseline, after upgrade, after a stopped/resumed
-cycle, and after rollback. It captures `sts`, `cm`, `svc`, `pdb`, `sa`, and `pvc`
-at every phase, verifies PVC/PV identity, and checks the expected selector,
-governing Service, pod management, ServiceAccount, managed-by, and PDB
-transitions. It also seeds the legacy URL/name/type/generation status fields and
-verifies that the framework preserves them while adding current conditions,
-observed generation, and role-group status. Raw resources, normalized diffs,
-query results, operator manifests, events, and `result.txt` are stored under
-`upgrade-evidence/`. CI uploads that directory even when the test fails.
-
-The fixture exercises default kind storage and unauthenticated HTTP. Validate
-TLS, authentication, external listeners, Vector, custom storage classes, catalog
-connectivity, and site-specific pod overrides separately when a deployment uses
-them. Vector uses Kubernetes native sidecars, so use Kubernetes 1.29 or newer;
-the repository and CI default to 1.35.0.
