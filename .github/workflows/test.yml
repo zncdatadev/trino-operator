@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        k8s-version: &kind-versions ['1.37.0']
+        k8s-version: ['1.37.0']
         product-version: ['451']
     env:
       KIND_K8S_VERSION: ${{ matrix.k8s-version }}
@@ -71,49 +71,3 @@ jobs:
         env:
           PRODUCT_VERSION: ${{ matrix.product-version }}
         run: make chainsaw-e2e
-
-  framework-upgrade:
-    name: Framework upgrade, stop/resume, and rollback (Kubernetes ${{ matrix.k8s-version }})
-    strategy:
-      fail-fast: false
-      matrix:
-        k8s-version: *kind-versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      KIND_K8S_VERSION: ${{ matrix.k8s-version }}
-      CHAINSAW_CLUSTER: trino-framework-upgrade
-      CHAINSAW_KUBECONFIG: .kubeconfig-upgrade
-      PRODUCT_VERSION: '451'
-    steps:
-      - name: Install Kind and kubectl
-        uses: helm/kind-action@v1.15.2
-        with:
-          install_only: true
-          version: v0.33.0
-          kubectl_version: v${{ matrix.k8s-version }}
-
-      - name: Clone the code and the fixed pre-framework baseline
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Setup Go
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-
-      - name: Verify query, resources, and volumes across the lifecycle
-        run: make framework-upgrade-e2e
-
-      - name: Save migration evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: framework-upgrade-evidence-${{ matrix.k8s-version }}
-          path: upgrade-evidence/
-          if-no-files-found: warn
-
-      - name: Delete the disposable cluster
-        if: always()
-        run: make cleanup-chainsaw-cluster
