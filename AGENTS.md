@@ -23,7 +23,7 @@ Manages Trino deployments on Kubernetes. Handles creation, configuration, and li
 | `internal/controller/` | GenericReconciler product integration, role-group resource handler, cluster extension, and configuration defaults |
 | `internal/controller/common/authz/` | AuthenticationClass validation and Trino authentication configuration |
 | `deploy/` | Deployment manifests |
-| `docs/` | Operator behavior and upgrade procedures |
+| `docs/` | Release guide |
 | `examples/` | Example CR manifests |
 | `hack/` | Generated-manifest checks |
 | `test/` | E2E test suites |
