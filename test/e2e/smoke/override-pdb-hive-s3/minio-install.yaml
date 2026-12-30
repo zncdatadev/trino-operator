@@ -91,7 +91,7 @@ spec:
       # command tar not available in minio image, so use sidecar to use kubectl cp files into the pod
       # then use mc (minio client) to copy files from sidecar to minio
       - name: sidecar
-        image: quay.io/zncdatadev/tools:1.0.0-kubedoop0.0.0-dev
+        image: (join('', ['quay.io/zncdatadev/tools:1.0.0-kubedoop', ($values.kubedoop_version)]))
         envFrom:
         - secretRef:
             name: minio-admin-credentials
@@ -168,7 +168,7 @@ spec:
       restartPolicy: OnFailure
       initContainers:
       - name: prepare-policy
-        image: quay.io/zncdatadev/tools:1.0.0-kubedoop0.0.0-dev
+        image: (join('', ['quay.io/zncdatadev/tools:1.0.0-kubedoop', ($values.kubedoop_version)]))
         envFrom:
         - secretRef:
             name: minio-credentials

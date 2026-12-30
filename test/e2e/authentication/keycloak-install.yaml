@@ -116,7 +116,7 @@ spec:
     spec:
       initContainers:
       - name: init-bootstrap-data
-        image: quay.io/zncdatadev/tools:1.0.0-kubedoop0.0.0-dev
+        image: (join('', ['quay.io/zncdatadev/tools:1.0.0-kubedoop', ($values.kubedoop_version)]))
         envFrom:
         - secretRef:
             name: keycloak-user-credentials
