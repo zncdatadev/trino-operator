@@ -308,6 +308,8 @@ KIND_K8S_VERSION ?= 1.37.0
 KIND_IMAGE ?= kindest/node:v${KIND_K8S_VERSION}
 # Define operator dependencies to be installed before running chainsaw tests.
 # It is a list of Helm chart names separated by spaces.
+# The direct deployment covers pinned Hive 0.4.0. Chart e2e verifies the matching release.
+HIVE_COMPAT ?= true
 OPERATOR_DEPENDS ?= commons-operator listener-operator secret-operator hive-operator
 MINIO_E2E_IMAGE := kubedoop/trino-minio-e2e:RELEASE.2025-07-23T15-54-02Z
 
@@ -340,12 +342,18 @@ setup-chainsaw-cluster: ## Set up a Kind cluster for e2e tests if it does not ex
 		echo "Installing operator dependencies..."; \
 		for dep in $(OPERATOR_DEPENDS); do \
 			echo "Installing $$dep..."; \
-			if [ "$$dep" = hive-operator ]; then \
+			if [ "$$dep" = hive-operator ] && [ "$(HIVE_COMPAT)" = true ]; then \
 				KUBECONFIG="$(CHAINSAW_KUBECONFIG)" bash test/e2e/setup/install-pinned-hive.sh "$(HELM)" || exit $$?; \
 			else \
 				"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $$dep oci://quay.io/kubedoopcharts/$$dep --version $(VERSION) || exit $$?; \
 			fi; \
 		done; \
+	fi
+	@if [ "$(HIVE_COMPAT)" = false ] && [ -n "$(filter hive-operator,$(OPERATOR_DEPENDS))" ]; then \
+		actual=$$(kubectl --kubeconfig "$(CHAINSAW_KUBECONFIG)" -n kubedoop-operators get deployment hive-operator \
+			-o jsonpath='{.spec.template.spec.containers[?(@.name=="hive-operator")].image}') || exit $$?; \
+		echo "Hive operator: $$actual"; \
+		test "$$actual" = "quay.io/zncdatadev/hive-operator:$(VERSION)"; \
 	fi
 
 .PHONY: setup-chainsaw-e2e
@@ -355,6 +363,7 @@ setup-chainsaw-e2e: chainsaw docker-build ## Run the chainsaw setup
 
 
 .PHONY: chart-e2e
+chart-e2e: HIVE_COMPAT := false
 chart-e2e: setup-chainsaw-cluster chainsaw docker-build helm-chart-package ## Run e2e tests with Helm chart deployment
 	"$(KIND)" --name $(CHAINSAW_CLUSTER) load docker-image "$(IMG)"
 	"$(HELM)" upgrade --install --create-namespace --namespace trino-operator \
